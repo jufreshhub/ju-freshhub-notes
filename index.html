@@ -2441,5 +2441,198 @@
     runSplash();
     icons();
 </script>   
+<!-- ======================== ALPHAFRONT AI TUTOR WIDGET ======================== -->
+<div id="af-tutor-root" class="hidden fixed bottom-20 right-4 sm:bottom-24 sm:right-6 z-[45] font-sans">
+  <!-- Chat Window -->
+  <div id="af-chat-box" class="hidden mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[min(70vh,520px)] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-2xl overflow-hidden modal-pop">
+    <!-- Header -->
+    <div class="px-4 py-3 bg-gradient-to-r from-brand-600 to-brand-800 text-white flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-white/20 grid place-items-center shrink-0">
+          <i data-lucide="sparkles" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h4 class="font-display font-bold text-sm leading-tight truncate">AlphaFront Tutor</h4>
+          <p class="text-[10px] text-brand-100 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>JU FreshHub AI Study Assistant</span>
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="af-clear-btn" type="button" title="Clear chat" class="p-1.5 rounded-lg hover:bg-white/15 transition" aria-label="Clear chat">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+        <button id="af-close-btn" type="button" title="Minimize" class="p-1.5 rounded-lg hover:bg-white/15 transition" aria-label="Close tutor">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Messages -->
+    <div id="af-messages" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs sm:text-sm scroll-smooth">
+      <div id="af-welcome" class="p-3.5 rounded-2xl bg-brand-50/80 dark:bg-slate-800/80 border border-brand-200/70 dark:border-slate-700 text-slate-700 dark:text-slate-200 space-y-2.5">
+        <p class="font-display font-bold text-brand-800 dark:text-brand-300 text-xs sm:text-sm">Hey! I'm AlphaFront Tutor 👋</p>
+        <p class="text-xs leading-relaxed text-slate-600 dark:text-slate-300">Ask me about any freshman course—Maths, Physics, Logic, Psychology, Geography, or English!</p>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          <button type="button" class="af-quick chip !text-[11px] !py-1" data-q="Explain Newton's first law simply">Newton's 1st Law</button>
+          <button type="button" class="af-quick chip !text-[11px] !py-1" data-q="What is deductive vs inductive argument?">Deductive vs Inductive</button>
+          <button type="button" class="af-quick chip !text-[11px] !py-1" data-q="Who created you?">About Tutor</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Input Bar -->
+    <form id="af-chat-form" class="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-950/60 flex items-center gap-2 shrink-0">
+      <input id="af-chat-input" type="text" autocomplete="off" placeholder="Ask a study question..." class="input !py-2 !text-xs sm:!text-sm flex-1" />
+      <button id="af-send-btn" type="submit" class="btn-primary !p-2.5 shrink-0" aria-label="Send message">
+        <i data-lucide="send" class="w-4 h-4"></i>
+      </button>
+    </form>
+  </div>
+
+  <!-- Floating Bubble Button (Option A) -->
+  <button id="af-toggle-btn" type="button" class="ml-auto flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 hover:from-brand-400 hover:to-brand-600 text-white font-display font-bold text-xs sm:text-sm shadow-xl shadow-brand-600/35 border border-white/20 transition active:scale-95">
+    <i data-lucide="bot" class="w-5 h-5"></i>
+    <span class="hidden sm:inline">Ask AI Tutor</span>
+  </button>
+</div>
+
+<script>
+  (function () {
+    // 1. PUT YOUR HUGGING FACE SPACE URL HERE (keep /chat at the end!):
+    const TUTOR_API_URL = "https://alphafront-tutor.jufreshhub.workers.dev";
+
+    const root = document.getElementById("af-tutor-root");
+    const box = document.getElementById("af-chat-box");
+    const toggleBtn = document.getElementById("af-toggle-btn");
+    const closeBtn = document.getElementById("af-close-btn");
+    const clearBtn = document.getElementById("af-clear-btn");
+    const msgsEl = document.getElementById("af-messages");
+    const form = document.getElementById("af-chat-form");
+    const input = document.getElementById("af-chat-input");
+    const sendBtn = document.getElementById("af-send-btn");
+    const welcomeHTML = document.getElementById("af-welcome").outerHTML;
+
+    let chatHistory = [];
+    let isLoading = false;
+
+    // Show widget ONLY when signed in AND NOT inside a Live Exam!
+    function syncVisibility() {
+      const appContainer = document.getElementById("app-container");
+      const isLoggedIn = appContainer && !appContainer.classList.contains("hidden");
+      const inExam = document.body.classList.contains("exam-protected");
+      root.classList.toggle("hidden", !(isLoggedIn && !inExam));
+      if (inExam) box.classList.add("hidden");
+    }
+
+    const observer = new MutationObserver(syncVisibility);
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    const appEl = document.getElementById("app-container");
+    if (appEl) observer.observe(appEl, { attributes: true, attributeFilter: ["class"] });
+    syncVisibility();
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function formatTutorText(text) {
+      let safe = escapeHtml(text);
+      safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 font-mono text-[11px]">$1</code>');
+      safe = safe.replace(/\n/g, "<br>");
+      return safe;
+    }
+
+    function appendMessage(role, text) {
+      const wrap = document.createElement("div");
+      wrap.className = role === "user" ? "flex justify-end" : "flex justify-start";
+      const bubble = document.createElement("div");
+      if (role === "user") {
+        bubble.className = "max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-br-sm bg-brand-600 text-white text-xs sm:text-sm leading-relaxed shadow-sm";
+        bubble.textContent = text;
+      } else {
+        bubble.className = "max-w-[90%] px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700 text-xs sm:text-sm leading-relaxed shadow-sm";
+        bubble.innerHTML = formatTutorText(text);
+      }
+      wrap.appendChild(bubble);
+      msgsEl.appendChild(wrap);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    }
+
+    function showTyping() {
+      const el = document.createElement("div");
+      el.id = "af-typing";
+      el.className = "flex justify-start";
+      el.innerHTML = `<div class="px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2"><span class="w-3.5 h-3.5 border-2 border-brand-500/40 border-t-brand-500 rounded-full animate-spin"></span><span>Thinking &amp; checking notes...</span></div>`;
+      msgsEl.appendChild(el);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    }
+
+    async function sendQuestion(text) {
+      const question = text.trim();
+      if (!question || isLoading) return;
+
+      isLoading = true;
+      sendBtn.disabled = true;
+      input.value = "";
+      appendMessage("user", question);
+      showTyping();
+
+      const studentName = document.getElementById("student-name-display")?.textContent || "Student";
+
+      try {
+        const res = await fetch(TUTOR_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: question, history: chatHistory, student_name: studentName })
+        });
+        if (!res.ok) throw new Error("Server busy");
+        const data = await res.json();
+        const reply = data.reply || "Sorry, I couldn't get a response. Please try again!";
+
+        document.getElementById("af-typing")?.remove();
+        appendMessage("assistant", reply);
+
+        chatHistory.push({ role: "user", content: question });
+        chatHistory.push({ role: "assistant", content: reply });
+      } catch (err) {
+        document.getElementById("af-typing")?.remove();
+        appendMessage("assistant", "⚠️ The tutor server is waking up or briefly busy. Please send your message once more in a few seconds!");
+      } finally {
+        isLoading = false;
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      box.classList.toggle("hidden");
+      window.lucide?.createIcons();
+      if (!box.classList.contains("hidden")) input.focus();
+    });
+
+    closeBtn.addEventListener("click", () => box.classList.add("hidden"));
+
+    clearBtn.addEventListener("click", () => {
+      chatHistory = [];
+      msgsEl.innerHTML = welcomeHTML;
+      bindQuickButtons();
+    });
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendQuestion(input.value);
+    });
+
+    function bindQuickButtons() {
+      msgsEl.querySelectorAll(".af-quick").forEach((btn) => {
+        btn.addEventListener("click", () => sendQuestion(btn.dataset.q));
+      });
+    }
+    bindQuickButtons();
+    window.lucide?.createIcons();
+  })();
+</script>
  </body>
 </html>
