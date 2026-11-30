@@ -2442,6 +2442,33 @@
     icons();
 </script>   
 <!-- ======================== ALPHAFRONT AI TUTOR WIDGET ======================== -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+
+<style>
+  .af-prose p { margin: 0.45rem 0; }
+  .af-prose p:first-child { margin-top: 0; }
+  .af-prose p:last-child { margin-bottom: 0; }
+  .af-prose h1, .af-prose h2, .af-prose h3, .af-prose h4 { font-family: 'Sora', sans-serif; font-weight: 700; margin: 0.7rem 0 0.3rem; line-height: 1.3; }
+  .af-prose h3 { font-size: 0.95em; }
+  .af-prose ul { list-style: disc; padding-left: 1.25rem; margin: 0.4rem 0; }
+  .af-prose ol { list-style: decimal; padding-left: 1.25rem; margin: 0.4rem 0; }
+  .af-prose li { margin: 0.2rem 0; }
+  .af-prose strong { font-weight: 700; }
+  .af-prose em { font-style: italic; }
+  .af-prose code { background: rgba(148, 163, 184, 0.2); padding: 0.1rem 0.35rem; border-radius: 0.35rem; font-family: 'JetBrains Mono', monospace; font-size: 0.85em; }
+  .af-prose pre { background: rgba(15, 23, 42, 0.9); color: #f8fafc; padding: 0.65rem; border-radius: 0.6rem; overflow-x: auto; margin: 0.5rem 0; font-size: 0.82em; }
+  .af-prose pre code { background: transparent; padding: 0; color: inherit; }
+  .af-prose blockquote { border-left: 3px solid #F59E0B; padding-left: 0.7rem; margin: 0.5rem 0; opacity: 0.9; font-style: italic; }
+  .af-prose table { width: 100%; border-collapse: collapse; margin: 0.5rem 0; font-size: 0.85em; display: block; overflow-x: auto; }
+  .af-prose th, .af-prose td { border: 1px solid rgba(148, 163, 184, 0.35); padding: 0.35rem 0.5rem; text-align: left; }
+  .af-prose th { background: rgba(245, 158, 11, 0.12); font-weight: 700; }
+  .af-prose .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; margin: 0.45rem 0; }
+</style>
+
 <div id="af-tutor-root" class="hidden fixed bottom-20 right-4 sm:bottom-24 sm:right-6 z-[45] font-sans">
   <!-- Chat Window -->
   <div id="af-chat-box" class="hidden mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[min(70vh,520px)] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-2xl overflow-hidden modal-pop">
@@ -2491,7 +2518,7 @@
     </form>
   </div>
 
-  <!-- Floating Bubble Button (Option A) -->
+  <!-- Floating Bubble Button -->
   <button id="af-toggle-btn" type="button" class="ml-auto flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 hover:from-brand-400 hover:to-brand-600 text-white font-display font-bold text-xs sm:text-sm shadow-xl shadow-brand-600/35 border border-white/20 transition active:scale-95">
     <i data-lucide="bot" class="w-5 h-5"></i>
     <span class="hidden sm:inline">Ask AI Tutor</span>
@@ -2500,7 +2527,6 @@
 
 <script>
   (function () {
-    // 1. PUT YOUR HUGGING FACE SPACE URL HERE (keep /chat at the end!):
     const TUTOR_API_URL = "https://alphafront-tutor.jufreshhub.workers.dev";
 
     const root = document.getElementById("af-tutor-root");
@@ -2517,7 +2543,6 @@
     let chatHistory = [];
     let isLoading = false;
 
-    // Show widget ONLY when signed in AND NOT inside a Live Exam!
     function syncVisibility() {
       const appContainer = document.getElementById("app-container");
       const isLoggedIn = appContainer && !appContainer.classList.contains("hidden");
@@ -2536,12 +2561,61 @@
       return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
-    function formatTutorText(text) {
-      let safe = escapeHtml(text);
-      safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-      safe = safe.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 font-mono text-[11px]">$1</code>');
-      safe = safe.replace(/\n/g, "<br>");
-      return safe;
+    function renderFormattedTutorMessage(bubbleEl, rawText) {
+      const mathBlocks = [];
+      let protectedText = String(rawText || "");
+
+      // 1. Protect block math $$...$$ and \[...\] before Markdown runs
+      protectedText = protectedText.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (full) => {
+        const token = `AFMTHBLK${mathBlocks.length}END`;
+        mathBlocks.push(full);
+        return `\n\n${token}\n\n`;
+      });
+
+      // 2. Protect inline math $...$ and \(...\)
+      protectedText = protectedText.replace(/\\\(([\s\S]+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (full) => {
+        const token = `AFMTHINL${mathBlocks.length}END`;
+        mathBlocks.push(full);
+        return token;
+      });
+
+      // 3. Render Markdown (Bold, Italics, Headings, Lists, Tables, Code)
+      let html = "";
+      if (window.marked && window.DOMPurify) {
+        window.marked.setOptions({ breaks: true, gfm: true });
+        html = window.DOMPurify.sanitize(window.marked.parse(protectedText));
+      } else {
+        html = escapeHtml(protectedText)
+          .replace(/^### (.*$)/gm, "<h3>$1</h3>")
+          .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*(.*?)\*/g, "<em>$1</em>")
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\n/g, "<br>");
+      }
+
+      // 4. Insert safe math placeholders and restore raw LaTeX textContent
+      html = html.replace(/AFMTH(?:BLK|INL)(\d+)END/g, '<span class="af-math-slot" data-idx="$1"></span>');
+      bubbleEl.innerHTML = html;
+
+      bubbleEl.querySelectorAll(".af-math-slot").forEach((slot) => {
+        const idx = Number(slot.dataset.idx);
+        slot.textContent = mathBlocks[idx] || "";
+      });
+
+      // 5. Render Math beautifully with KaTeX
+      if (window.renderMathInElement) {
+        try {
+          window.renderMathInElement(bubbleEl, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\[", right: "\\]", display: true },
+              { left: "\\(", right: "\\)", display: false }
+            ],
+            throwOnError: false
+          });
+        } catch (_) {}
+      }
     }
 
     function appendMessage(role, text) {
@@ -2552,8 +2626,8 @@
         bubble.className = "max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-br-sm bg-brand-600 text-white text-xs sm:text-sm leading-relaxed shadow-sm";
         bubble.textContent = text;
       } else {
-        bubble.className = "max-w-[90%] px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700 text-xs sm:text-sm leading-relaxed shadow-sm";
-        bubble.innerHTML = formatTutorText(text);
+        bubble.className = "af-prose max-w-[90%] px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700 text-xs sm:text-sm leading-relaxed shadow-sm";
+        renderFormattedTutorMessage(bubble, text);
       }
       wrap.appendChild(bubble);
       msgsEl.appendChild(wrap);
